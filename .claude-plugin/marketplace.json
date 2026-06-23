@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "ems-dev-harness",
+  "description": "Local marketplace for the ems agent harness — surfaces the ems Claude Code plugin (/ems-run, /ems-status, /ems-watch).",
+  "owner": {
+    "name": "Em Jones",
+    "url": "https://github.com/emjonesdev"
+  },
+  "plugins": [
+    {
+      "name": "ems",
+      "description": "Run, inspect, and watch ems harness pipelines from Claude Code slash commands.",
+      "source": "./packages/plugin-claude",
+      "category": "workflow"
+    }
+  ]
+}

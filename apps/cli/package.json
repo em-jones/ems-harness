@@ -1,0 +1,39 @@
+{
+  "name": "@ems/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The `ems` CLI — drive the agent harness (@effect/cli).",
+  "bin": {
+    "ems": "./dist/cli.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check": "vp check",
+    "start": "bun run src/cli.ts"
+  },
+  "dependencies": {
+    "@effect/cli": "^0.75.2",
+    "@effect/platform": "^0.96.2",
+    "@effect/platform-node": "^0.107.0",
+    "@ems/agent-claude": "workspace:*",
+    "@ems/agent-copilot": "workspace:*",
+    "@ems/agent-flue": "workspace:*",
+    "@ems/agent-langchain": "workspace:*",
+    "@ems/agent-pi": "workspace:*",
+    "@ems/core": "workspace:*",
+    "@ems/orchestration": "workspace:*",
+    "@ems/task-management-td": "workspace:*",
+    "@ems/utils": "workspace:*",
+    "effect": "^3.21.4"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.2",
+    "@typescript/native-preview": "7.0.0-dev.20260509.2",
+    "bumpp": "^11.1.0",
+    "typescript": "^6.0.3",
+    "vite-plus": "catalog:"
+  }
+}

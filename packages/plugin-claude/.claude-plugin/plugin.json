@@ -1,0 +1,9 @@
+{
+  "name": "ems",
+  "version": "0.0.0",
+  "description": "Claude Code plugin surfacing the ems agent harness — run, inspect, and watch harness pipelines from slash commands.",
+  "author": {
+    "name": "Em Jones",
+    "email": "emjonesdev@gmail.com"
+  }
+}

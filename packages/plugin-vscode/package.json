@@ -1,0 +1,66 @@
+{
+  "name": "@ems/plugin-vscode",
+  "version": "0.0.0",
+  "description": "VS Code extension surface for the ems harness.",
+  "categories": [
+    "Other"
+  ],
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "check": "vp check",
+    "prepublishOnly": "vp run build"
+  },
+  "dependencies": {
+    "@ems/core": "workspace:*",
+    "effect": "^3.21.4"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.2",
+    "@types/vscode": "^1.125.0",
+    "@typescript/native-preview": "7.0.0-dev.20260509.2",
+    "bumpp": "^11.1.0",
+    "typescript": "^6.0.3",
+    "vite-plus": "catalog:"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ems.run",
+        "title": "Run task",
+        "category": "ems"
+      },
+      {
+        "command": "ems.status",
+        "title": "Show status",
+        "category": "ems"
+      },
+      {
+        "command": "ems.watch",
+        "title": "Watch",
+        "category": "ems"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onCommand:ems.run",
+    "onCommand:ems.status",
+    "onCommand:ems.watch"
+  ],
+  "engines": {
+    "vscode": "^1.125.0"
+  }
+}
