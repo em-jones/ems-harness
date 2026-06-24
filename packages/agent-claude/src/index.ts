@@ -18,6 +18,7 @@ import { Effect, Layer } from "effect";
 import {
   AgentSpawnError,
   type AgentRuntime,
+  makeAgentResult,
   Runtime,
   type SpawnAgentOptions,
   type SpawnAgentResult,
@@ -69,6 +70,8 @@ export const toQueryOptions = (options: SpawnAgentOptions): Options => {
     allowedTools: writable ? MUTABLE_TOOLS : READ_ONLY_TOOLS,
     disallowedTools: writable ? [] : ["Write", "Edit"],
     allowDangerouslySkipPermissions: writable,
+    // The role's system prompt (body of `agents/<phase>.md`) when the spawn carries one.
+    ...(options.systemPrompt ? { systemPrompt: options.systemPrompt } : {}),
   };
 };
 
@@ -133,12 +136,12 @@ export class ClaudeRuntime implements AgentRuntime {
         }),
       );
 
-      return {
+      return makeAgentResult({
         provider: PROVIDER,
         model,
         output,
         durationMs: Date.now() - start,
-      } satisfies SpawnAgentResult;
+      });
     });
   }
 }

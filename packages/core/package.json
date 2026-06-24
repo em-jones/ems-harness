@@ -4,7 +4,8 @@
   "description": "Effect domain model for the ems agent harness: tasks, phases, events, pipeline state, runtime contract.",
   "license": "MIT",
   "files": [
-    "dist"
+    "dist",
+    "agents"
   ],
   "type": "module",
   "exports": {
@@ -17,6 +18,7 @@
   "scripts": {
     "build": "vp pack",
     "dev": "vp pack --watch",
+    "generate:assets": "bun src/dev/generate-agent-assets.ts",
     "test": "vp test",
     "check": "vp check",
     "prepublishOnly": "vp run build"

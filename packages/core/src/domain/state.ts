@@ -23,6 +23,8 @@ export const PipelineState = Schema.Struct({
   /** Revision feedback fingerprints seen, newest last. Repeats trigger abort. */
   fingerprints: Schema.Array(Schema.String),
   prUrl: Schema.optional(Schema.String),
+  /** Merge commit SHA when the closer merged locally (merge mode) instead of a PR. */
+  mergeRef: Schema.optional(Schema.String),
   abortReason: Schema.optional(Schema.String),
 });
 export type PipelineState = Schema.Schema.Type<typeof PipelineState>;
@@ -32,6 +34,7 @@ const PHASE_STATUS: Record<Phase, Status> = {
   implement: "implementing",
   verify: "verifying",
   review: "reviewing",
+  quality: "quality-gating",
   close: "closing",
   retrospective: "closing",
 };
@@ -57,7 +60,12 @@ export const reduceEvent = (state: PipelineState, event: PipelineEvent): Pipelin
         status: PHASE_STATUS[event.phase],
       };
     case "PhaseCompleted":
-      return { ...state, currentPhase: undefined };
+      // `retrospective` is the last phase of every profile: its completion makes
+      // the run terminal. Without this the status stays `closing` (shared with
+      // `close`), so a resumed/re-run log routes back into retrospective forever.
+      return event.phase === "retrospective"
+        ? { ...state, currentPhase: undefined, status: "completed" }
+        : { ...state, currentPhase: undefined };
     case "PhaseFailed":
       return state;
     case "EvidenceRecorded":
@@ -66,9 +74,13 @@ export const reduceEvent = (state: PipelineState, event: PipelineEvent): Pipelin
         evidence: [...state.evidence, event.evidence],
       };
     case "RevisionRequested":
+      // Bump the cycle so the re-run implement (and its evaluators) key their
+      // phase records on a fresh cycle, and so the router's budget cap can count
+      // revisions. The new fingerprint feeds `isStuck` (repeat → abort).
       return {
         ...state,
         status: "evaluating",
+        cycle: state.cycle + 1,
         fingerprints: [...state.fingerprints, event.fingerprint],
       };
     case "PullRequestOpened":
@@ -76,6 +88,14 @@ export const reduceEvent = (state: PipelineState, event: PipelineEvent): Pipelin
         ...state,
         status: "pr-opened",
         prUrl: event.url,
+      };
+    case "MergeCompleted":
+      // Like `pr-opened`, this is *not* terminal: the close phase finished but
+      // the retrospective still runs (see the router's `merged` frontier).
+      return {
+        ...state,
+        status: "merged",
+        mergeRef: event.ref,
       };
     case "RunAborted":
       return {

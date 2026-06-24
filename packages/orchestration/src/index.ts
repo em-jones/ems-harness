@@ -15,5 +15,14 @@ export {
   makeEventLog,
 } from "./event-log.ts";
 export { evidenceGate, requiredMarkers } from "./evidence-gate.ts";
-export { nextPhase, type RouteTarget } from "./router.ts";
+export { MAX_REVISION_CYCLES, nextPhase, type RouteTarget } from "./router.ts";
+export {
+  evaluatorVerdict,
+  extractMergeRef,
+  extractPrUrl,
+  isEvaluator,
+  revisionFeedback,
+  revisionFingerprint,
+  type Verdict,
+} from "./verdict.ts";
 export { buildPipeline, type PipelineDeps, runPipeline } from "./pipeline.ts";

@@ -1,23 +1,40 @@
 import {
-  type AgentSpawnError,
+  type CloseStrategy,
   type DecodeError,
-  type EvidenceGateError,
+  isStuck,
+  loadAgentPrompt,
+  loadCloserPrompt,
+  MergeCompleted,
+  PHASES_BY_PROFILE,
   PhaseCompleted,
   PhaseFailed,
   PhaseStarted,
   type Phase,
   phaseIsWritable,
   type PipelineState,
+  PullRequestOpened,
+  RevisionRequested,
+  RunAborted,
   Runtime as AgentRuntimeTag,
   type SpawnAgentOptions,
+  type Status,
   type Task,
   WorkspaceError,
 } from "@ems/core";
 import { END, START, StateGraph } from "@langchain/langgraph";
 import { Annotation } from "@langchain/langgraph";
+import { truncate } from "@ems/utils";
 import { Effect, Runtime as EffectRuntime } from "effect";
 import { EventLog, type EventLogService } from "./event-log.ts";
 import { nextPhase, type RouteTarget } from "./router.ts";
+import {
+  evaluatorVerdict,
+  extractMergeRef,
+  extractPrUrl,
+  isEvaluator,
+  revisionFeedback,
+  revisionFingerprint,
+} from "./verdict.ts";
 
 /** Every phase node and the synthetic terminal nodes the graph adds. */
 const PHASE_NODES: ReadonlyArray<Phase> = [
@@ -25,6 +42,7 @@ const PHASE_NODES: ReadonlyArray<Phase> = [
   "implement",
   "verify",
   "review",
+  "quality",
   "close",
   "retrospective",
 ];
@@ -82,6 +100,18 @@ export interface PipelineDeps {
    * directly — so `Runtime.defaultRuntime` is sufficient.
    */
   readonly effectRuntime?: EffectRuntime.Runtime<never>;
+  /** How the closer lands the change: open a PR (default) or merge locally. */
+  readonly closeStrategy?: CloseStrategy;
+  /**
+   * Optional sink that mirrors phase progress into the task tracker (`td`). The
+   * core event log stays the source of truth; this is a best-effort shadow, so
+   * its failures are logged and swallowed, never faulting the run. Bound to a
+   * single task by the caller — methods take no `taskId`.
+   */
+  readonly tasks?: {
+    readonly setStatus: (status: Status) => Effect.Effect<void, unknown>;
+    readonly log: (message: string) => Effect.Effect<void, unknown>;
+  };
 }
 
 /**
@@ -89,8 +119,17 @@ export interface PipelineDeps {
  * thin assembly here; richer context assembly belongs to the caller that owns
  * the workspace.
  */
-const spawnOptionsFor = (task: Task, phase: Phase): SpawnAgentOptions => ({
+const spawnOptionsFor = (
+  task: Task,
+  phase: Phase,
+  closeStrategy: CloseStrategy,
+): SpawnAgentOptions => ({
   agent: phase,
+  // The role's instructions live in `agents/<phase>.md` (single source of truth);
+  // the prompt carries only the per-spawn task context. The closer is the one
+  // role with two specs — PR (`close.md`) vs local merge (`close-merge.md`) —
+  // selected by the run's close strategy.
+  systemPrompt: phase === "close" ? loadCloserPrompt(closeStrategy) : loadAgentPrompt(phase),
   prompt: `Phase ${phase} for task ${task.taskId}: ${task.title}\n\n${task.description}`,
   policy: {
     cwd: `.ems/${task.slug}`,
@@ -101,45 +140,166 @@ const spawnOptionsFor = (task: Task, phase: Phase): SpawnAgentOptions => ({
   timeoutMs: 600_000,
 });
 
+/** One phase run's outcome: the freshly reduced state, and whether the agent
+ * crashed (so the caller can route a failure to the retrospective). */
+interface PhaseOutcome {
+  readonly state: PipelineState;
+  readonly failed: boolean;
+}
+
 /**
- * Run one phase as an Effect: append `PhaseStarted`, spawn the agent, then append
- * `PhaseCompleted` (or `PhaseFailed`) and return the freshly reduced state.
+ * Run one phase as an Effect: append `PhaseStarted`, spawn the agent, then
+ * event-source the result. A clean run appends `PhaseCompleted` and interprets
+ * the agent's verdict into the one cross-cutting event it implies — an
+ * evaluator's revise verdict → `RevisionRequested`, the closer's PR URL →
+ * `PullRequestOpened`. A spawn crash appends `PhaseFailed` and returns
+ * `failed: true` rather than faulting the run, so the caller can still record a
+ * retrospective (case parity) instead of tearing the graph down.
  */
 const runPhase = (
   deps: PipelineDeps,
   phase: Phase,
-): Effect.Effect<
-  PipelineState,
-  AgentSpawnError | WorkspaceError | DecodeError | EvidenceGateError
-> =>
+): Effect.Effect<PhaseOutcome, WorkspaceError | DecodeError> =>
   Effect.gen(function* () {
+    const td = deps.tasks;
+    // Best-effort td mirror: log+swallow so a tracker hiccup never tears the run
+    // down. The core event log remains the source of truth.
+    const mirror = (eff: Effect.Effect<void, unknown>): Effect.Effect<void> =>
+      eff.pipe(
+        Effect.catchAll((cause) =>
+          Effect.logWarning("td mirror failed").pipe(
+            Effect.annotateLogs({ phase, cause: String(cause) }),
+          ),
+        ),
+      );
+
     const current = yield* deps.log.state();
     const cycle = current.cycle;
-    yield* deps.log.append(new PhaseStarted({ phase, cycle, at: Date.now() }));
-
-    const result = yield* deps.runtime.spawn(spawnOptionsFor(deps.task, phase)).pipe(
-      Effect.tapError((error) =>
-        deps.log.append(
-          new PhaseFailed({
-            phase,
-            cycle,
-            category: error._tag,
-            error: error.cause,
-            at: Date.now(),
-          }),
-        ),
-      ),
-    );
-
-    yield* deps.log.append(
-      new PhaseCompleted({
+    yield* Effect.logInfo("phase started").pipe(
+      Effect.annotateLogs({
         phase,
         cycle,
-        summary: result.summary ?? result.output,
-        at: Date.now(),
+        task: deps.task.taskId,
+        writable: phaseIsWritable(phase),
       }),
     );
-    return yield* deps.log.state();
+    yield* deps.log.append(new PhaseStarted({ phase, cycle, at: Date.now() }));
+    if (td) yield* mirror(td.log(`▶ ${phase} started (cycle ${cycle})`));
+
+    // A spawn crash is recorded, not thrown: `catchTag` swaps the failure for
+    // `undefined` so the run keeps going (→ retrospective) instead of faulting.
+    const result = yield* deps.runtime
+      .spawn(spawnOptionsFor(deps.task, phase, deps.closeStrategy ?? "pr"))
+      .pipe(
+        Effect.catchTag("AgentSpawnError", (error) =>
+          Effect.logError("phase failed")
+            .pipe(
+              Effect.annotateLogs({
+                phase,
+                cycle,
+                category: error._tag,
+                error: String(error.cause),
+              }),
+            )
+            .pipe(
+              Effect.zipRight(
+                deps.log.append(
+                  new PhaseFailed({
+                    phase,
+                    cycle,
+                    category: error._tag,
+                    error: error.cause,
+                    at: Date.now(),
+                  }),
+                ),
+              ),
+            )
+            .pipe(Effect.as(undefined)),
+        ),
+      );
+
+    if (result === undefined) {
+      const failState = yield* deps.log.state();
+      if (td)
+        yield* mirror(Effect.zipRight(td.log(`✗ ${phase} failed`), td.setStatus(failState.status)));
+      return { state: failState, failed: true };
+    }
+
+    const summary = result.summary ?? result.output;
+    yield* Effect.logInfo("phase completed").pipe(
+      Effect.annotateLogs({ phase, cycle, summary: truncate(summary, 200) }),
+    );
+    yield* deps.log.append(new PhaseCompleted({ phase, cycle, summary, at: Date.now() }));
+
+    if (isEvaluator(phase) && evaluatorVerdict(result) === "revise") {
+      const fingerprint = revisionFingerprint(phase, result);
+      yield* Effect.logInfo("revision requested").pipe(
+        Effect.annotateLogs({ phase, cycle, fingerprint }),
+      );
+      yield* deps.log.append(
+        new RevisionRequested({
+          from: phase,
+          cycle,
+          feedback: truncate(revisionFeedback(result), 500),
+          fingerprint,
+          at: Date.now(),
+        }),
+      );
+    } else if (phase === "close") {
+      if ((deps.closeStrategy ?? "pr") === "merge") {
+        const ref = extractMergeRef(result);
+        if (ref) yield* deps.log.append(new MergeCompleted({ ref, at: Date.now() }));
+      } else {
+        const url = extractPrUrl(result);
+        if (url) yield* deps.log.append(new PullRequestOpened({ url, at: Date.now() }));
+      }
+    }
+
+    const finalState = yield* deps.log.state();
+    if (td) {
+      const note =
+        phase === "close" && finalState.mergeRef
+          ? `✓ ${phase} → merged ${finalState.mergeRef}`
+          : phase === "close" && finalState.prUrl
+            ? `✓ ${phase} → ${finalState.prUrl}`
+            : `✓ ${phase}`;
+      yield* mirror(Effect.zipRight(td.log(note), td.setStatus(finalState.status)));
+    }
+    return { state: finalState, failed: false };
+  });
+
+/**
+ * Decide where the graph goes after `phase` ran. A crashed phase routes to the
+ * retrospective (so the failure is still recorded), unless retrospective itself
+ * crashed or the profile omits it. A clean run delegates to the pure
+ * {@link nextPhase} router; when that returns `abort` we persist a `RunAborted`
+ * so a re-run sees the terminal status.
+ */
+const decideRoute = (
+  deps: PipelineDeps,
+  phase: Phase,
+  state: PipelineState,
+  failed: boolean,
+): Effect.Effect<RouteTarget, WorkspaceError | DecodeError> =>
+  Effect.gen(function* () {
+    if (failed) {
+      const phases = PHASES_BY_PROFILE[deps.task.profile];
+      return phase !== "retrospective" && phases.includes("retrospective")
+        ? "retrospective"
+        : "done";
+    }
+    // `PhaseCompleted` clears `currentPhase`; re-anchor to the phase that just
+    // ran so advancement is unambiguous (close/retrospective share `closing`).
+    const anchored: PipelineState =
+      state.currentPhase === undefined ? { ...state, currentPhase: phase } : state;
+    const route = nextPhase(anchored, deps.task);
+    if (route === "abort") {
+      const reason = isStuck(state)
+        ? "identical revision feedback repeated"
+        : `revision budget exhausted after ${state.cycle} cycle(s)`;
+      yield* deps.log.append(new RunAborted({ reason, at: Date.now() }));
+    }
+    return route;
   });
 
 /**
@@ -153,15 +313,17 @@ export const buildPipeline = (deps: PipelineDeps) => {
 
   const makeNode =
     (phase: Phase) =>
-    async (_state: GraphState): Promise<Partial<GraphState>> => {
-      const state = await EffectRuntime.runPromise(effectRuntime)(runPhase(deps, phase));
-      // Route off the phase that just ran. `PhaseCompleted` clears
-      // `currentPhase`, so re-anchor it here to keep advancement unambiguous
-      // (close and retrospective otherwise share the `closing` status).
-      const anchored: PipelineState =
-        state.currentPhase === undefined ? { ...state, currentPhase: phase } : state;
-      return { state, route: nextPhase(anchored, deps.task) };
-    };
+    async (_state: GraphState): Promise<Partial<GraphState>> =>
+      EffectRuntime.runPromise(effectRuntime)(
+        Effect.gen(function* () {
+          const { state, failed } = yield* runPhase(deps, phase);
+          const route = yield* decideRoute(deps, phase, state, failed);
+          yield* Effect.logInfo("phase routed").pipe(
+            Effect.annotateLogs({ phase, route, status: state.status, cycle: state.cycle }),
+          );
+          return { state, route };
+        }),
+      );
 
   const router = (state: GraphState): RouteTarget => state.route;
 
@@ -204,17 +366,37 @@ const nodeMap = (): Record<string, string> =>
  */
 export const runPipeline = (
   task: Task,
+  closeStrategy: CloseStrategy = "pr",
+  tasks?: PipelineDeps["tasks"],
 ): Effect.Effect<PipelineState, WorkspaceError | DecodeError, AgentRuntimeTag | EventLog> =>
   Effect.gen(function* () {
     const runtime = yield* AgentRuntimeTag;
     const log = yield* EventLog;
-    const app = buildPipeline({ task, runtime, log });
+    const app = buildPipeline({ task, runtime, log, closeStrategy, tasks });
 
     const initial = yield* log.state();
+    yield* Effect.logInfo("pipeline starting").pipe(
+      Effect.annotateLogs({
+        task: task.taskId,
+        title: task.title,
+        profile: task.profile,
+        firstPhase: nextPhase(initial, task),
+      }),
+    );
     yield* Effect.tryPromise({
       try: () => app.invoke({ state: initial, route: nextPhase(initial, task) }),
       catch: (cause) => new WorkspaceError({ path: `.ems/${task.slug}`, cause: String(cause) }),
     });
 
-    return yield* log.state();
+    const final = yield* log.state();
+    yield* Effect.logInfo("pipeline finished").pipe(
+      Effect.annotateLogs({
+        task: task.taskId,
+        status: final.status,
+        cycle: final.cycle,
+        pr: final.prUrl ?? "(none)",
+        ...(final.abortReason ? { aborted: final.abortReason } : {}),
+      }),
+    );
+    return final;
   });

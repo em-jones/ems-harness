@@ -59,6 +59,13 @@ export class PullRequestOpened extends Schema.TaggedClass<PullRequestOpened>()(
   },
 ) {}
 
+/** The closer merged the change locally (merge mode) instead of opening a PR. */
+export class MergeCompleted extends Schema.TaggedClass<MergeCompleted>()("MergeCompleted", {
+  /** The resulting merge commit SHA on the base branch. */
+  ref: Schema.String,
+  at: Schema.Number,
+}) {}
+
 export class RunAborted extends Schema.TaggedClass<RunAborted>()("RunAborted", {
   reason: Schema.String,
   at: Schema.Number,
@@ -72,6 +79,7 @@ export const PipelineEvent = Schema.Union(
   EvidenceRecorded,
   RevisionRequested,
   PullRequestOpened,
+  MergeCompleted,
   RunAborted,
 );
 export type PipelineEvent = Schema.Schema.Type<typeof PipelineEvent>;

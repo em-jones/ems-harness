@@ -20,7 +20,14 @@ test("profiles select phases", () => {
 
 test("only implement is writable; evaluators and closer stay read-only", () => {
   expect(phaseIsWritable("implement")).toBe(true);
-  const readOnly: ReadonlyArray<Phase> = ["scout", "verify", "review", "close", "retrospective"];
+  const readOnly: ReadonlyArray<Phase> = [
+    "scout",
+    "verify",
+    "review",
+    "quality",
+    "close",
+    "retrospective",
+  ];
   for (const phase of readOnly) expect(phaseIsWritable(phase)).toBe(false);
 });
 

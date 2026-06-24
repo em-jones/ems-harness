@@ -9,11 +9,13 @@
   ],
   "type": "module",
   "scripts": {
+    "setup:pi": "bash scripts/setup-pi.sh",
     "ready": "vp check && vp run -r test && vp run -r build",
     "dev": "vp run website#dev",
     "prepare": "vp config"
   },
   "devDependencies": {
+    "@anthropic-ai/claude-code": "latest",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },

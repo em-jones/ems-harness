@@ -24,8 +24,7 @@
     "prepublishOnly": "vp run build"
   },
   "dependencies": {
-    "@ems/core": "workspace:*",
-    "effect": "^3.21.4"
+    "@ems/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^25.6.2",

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Engine version pinned to dagger.json's engineVersion. Bump both together.
+env:
+  DAGGER_VERSION: "0.20.6"
+
+jobs:
+  ci:
+    name: Dagger (check · test · build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # One container pipeline for the whole gate — same steps devs run locally
+      # via `dagger call …`. The engine persists across steps in the job, so the
+      # base image (bun + vp + deps + workspace build) is built once and reused.
+      - name: check — format · lint · type-check
+        uses: dagger/dagger-for-github@v6
+        with:
+          version: ${{ env.DAGGER_VERSION }}
+          verb: call
+          args: check
+      - name: test — unit tests (vp run -r test)
+        uses: dagger/dagger-for-github@v6
+        with:
+          version: ${{ env.DAGGER_VERSION }}
+          verb: call
+          args: test
+      - name: build — package the ems CLI and export dist
+        uses: dagger/dagger-for-github@v6
+        with:
+          version: ${{ env.DAGGER_VERSION }}
+          verb: call
+          args: build export --path ./cli-dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ems-cli-dist
+          path: ./cli-dist
+
+  acceptance:
+    name: Acceptance (e2e)
+    runs-on: ubuntu-latest
+    # Live LLM + Langfuse calls — opt-in so PRs without secrets aren't blocked.
+    # Runs natively (not in Dagger): it needs real network/provider auth, which
+    # is the opposite of the hermetic unit gate above.
+    if: github.event_name == 'workflow_dispatch'
+    env:
+      LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      # ponytail: agent-pi e2e needs a working model auth/provider key; add the
+      # one your pi auth uses. Step skips when empty.
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version: "24"
+          cache: true
+      - run: vp install
+      - name: olly — live Langfuse
+        if: ${{ env.LANGFUSE_SECRET_KEY != '' }}
+        run: vp run olly#test:e2e
+      - name: agent-pi — real model spawn
+        if: ${{ env.OPENROUTER_API_KEY != '' }}
+        run: vp run agent-pi#test:e2e

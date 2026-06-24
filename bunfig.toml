@@ -1,2 +1,6 @@
 [install]
-peer = false
+# Auto-install declared peer deps (Bun's default). The @effect/* stack wires
+# its packages together via peers (cli → printer-ansi → typeclass → …); with
+# this off, a clean install resolves at dev time but breaks the `ems` bin in CI
+# and any distribution. Optional peers (peerDependenciesMeta) are still skipped.
+peer = true

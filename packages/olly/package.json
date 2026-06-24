@@ -1,0 +1,61 @@
+{
+  "name": "@ems/olly",
+  "version": "0.0.0",
+  "description": "Observability seam: Effect-composed OpenTelemetry tracing of the event-sourced pipeline, with Langfuse as the OTLP sink + scores backend.",
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "test:e2e": "sh -c 'set -a; [ -f ../../.env ] && . ../../.env; set +a; LANGFUSE_E2E=1 vp test langfuse-integration'",
+    "check": "vp check",
+    "prepublishOnly": "vp run build"
+  },
+  "dependencies": {
+    "@effect/platform": "^0.96.2",
+    "@ems/core": "workspace:*",
+    "@ems/utils": "workspace:*",
+    "@opentelemetry/api": "^1.9.0",
+    "effect": "^3.21.4"
+  },
+  "devDependencies": {
+    "@opentelemetry/exporter-trace-otlp-http": "^0.205.0",
+    "@opentelemetry/sdk-trace-node": "^2.1.0",
+    "@types/node": "^25.6.2",
+    "@typescript/native-preview": "7.0.0-dev.20260509.2",
+    "bumpp": "^11.1.0",
+    "typescript": "^6.0.3",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@effect/opentelemetry": "*",
+    "@effect/platform-node": "*",
+    "@opentelemetry/exporter-trace-otlp-http": "*",
+    "@opentelemetry/sdk-trace-node": "*"
+  },
+  "peerDependenciesMeta": {
+    "@effect/opentelemetry": {
+      "optional": true
+    },
+    "@effect/platform-node": {
+      "optional": true
+    },
+    "@opentelemetry/exporter-trace-otlp-http": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-trace-node": {
+      "optional": true
+    }
+  }
+}

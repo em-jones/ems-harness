@@ -3,8 +3,11 @@
  * re-exported here for testing; the executable entry point is `./cli.ts`.
  */
 export {
+  completionCommand,
   emsCommand,
   initCommand,
+  installSkillsCommand,
+  lsCommand,
   markReviewedCommand,
   markTestedCommand,
   runCommand,

@@ -4,6 +4,16 @@ import { isStuck, type Phase, PHASES_BY_PROFILE, type PipelineState, type Task }
 export type RouteTarget = Phase | "done" | "abort";
 
 /**
+ * How many revision cycles the implementer gets before the run aborts. Each
+ * evaluator `RevisionRequested` bumps `state.cycle`; once it passes this cap the
+ * router aborts rather than spending another implement cycle. `isStuck`
+ * (identical feedback twice) can abort sooner. ponytail: a flat constant, not
+ * per-profile config — make it a profile field if a profile ever needs a
+ * different budget.
+ */
+export const MAX_REVISION_CYCLES = 2;
+
+/**
  * Deterministic phase router. Given the reduced {@link PipelineState} and the
  * {@link Task}, decide which phase runs next:
  *
@@ -19,8 +29,12 @@ export type RouteTarget = Phase | "done" | "abort";
  * node, never in the router.
  */
 export const nextPhase = (state: PipelineState, task: Task): RouteTarget => {
-  if (state.status === "aborted" || isStuck(state)) return "abort";
-  if (state.status === "pr-opened" || state.status === "merged") return "done";
+  if (state.status === "aborted" || isStuck(state) || state.cycle > MAX_REVISION_CYCLES)
+    return "abort";
+  // `completed` is terminal. `pr-opened`/`merged` are *not*: the closer either
+  // opened the PR or merged locally, but the retrospective still records
+  // learnings before the run ends (the frontier mapping below carries it there).
+  if (state.status === "completed") return "done";
 
   const phases = PHASES_BY_PROFILE[task.profile];
 
@@ -59,7 +73,12 @@ const frontierFromStatus = (
     implementing: "implement",
     verifying: "verify",
     reviewing: "review",
+    "quality-gating": "quality",
     closing: "close",
+    // A PR is open / change merged ⇒ the closer just finished; advance to
+    // retrospective so a resumed run records learnings instead of restarting.
+    "pr-opened": "close",
+    merged: "close",
   };
   const candidate = byStatus[state.status];
   return candidate !== undefined && phases.includes(candidate) ? candidate : undefined;

@@ -8,6 +8,7 @@ const ALL_PHASES: ReadonlyArray<Phase> = [
   "implement",
   "verify",
   "review",
+  "quality",
   "close",
   "retrospective",
 ];

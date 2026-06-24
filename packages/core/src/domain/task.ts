@@ -12,10 +12,17 @@ export const Status = Schema.Literal(
   "implementing",
   "verifying",
   "reviewing",
+  "quality-gating",
   "evaluating",
   "closing",
   "pr-opened",
+  // The closer merged the change locally (merge mode) instead of opening a PR.
+  // Like `pr-opened`, non-terminal: the retrospective still runs after it.
   "merged",
+  // Terminal success: the final phase (retrospective) completed. Distinguishes a
+  // finished run from one mid-`closing`, so a re-run routes to `done` instead of
+  // re-entering the close/retrospective tail (which share the `closing` status).
+  "completed",
   "aborted",
 );
 export type Status = Schema.Schema.Type<typeof Status>;

@@ -25,14 +25,26 @@ import { Effect, Layer } from "effect";
 import {
   AgentSpawnError,
   type AgentRuntime,
+  describeMissing,
+  externalToolsForAgent,
+  makeAgentResult,
+  missingTools,
   type Phase,
   phaseIsWritable,
   Runtime,
   type SpawnAgentOptions,
   type SpawnAgentResult,
 } from "@ems/core";
+import { availableToolSet, nodeToolProbe, type ToolProbe } from "./tool-probe.ts";
 
 export { phaseIsWritable } from "@ems/core";
+export {
+  availableToolSet,
+  mcpPluginEnabled,
+  nodeToolProbe,
+  onPath,
+  type ToolProbe,
+} from "./tool-probe.ts";
 
 /** Provider label stamped on every result this adapter produces. */
 const PROVIDER = "pi";
@@ -101,22 +113,46 @@ const finalText = (messages: ReadonlyArray<{ role?: string; content?: unknown }>
  * The pi adapter. `spawn` builds a pi `Agent` with the resolved model and the
  * per-phase tool set, runs `options.prompt`, accumulates assistant text (final
  * `agent_end` transcript preferred, streamed text deltas as a fallback), and
- * maps every failure into {@link AgentSpawnError}. The live run is real; tests
- * never reach it because they exercise {@link toolsetFor} directly.
+ * maps every failure into {@link AgentSpawnError}. Tests exercise the
+ * deterministic seams — {@link toolsetFor}, tool preflight, and model
+ * resolution — and stop at the first failure; only the live agent run reaches
+ * the network, which tests never trigger.
  */
 export class PiRuntime implements AgentRuntime {
   private readonly registry: ModelRegistry;
+  private readonly probe: ToolProbe;
 
-  constructor(registry?: ModelRegistry) {
+  constructor(registry?: ModelRegistry, probe: ToolProbe = nodeToolProbe) {
     this.registry = registry ?? ModelRegistry.create(AuthStorage.create());
+    this.probe = probe;
+  }
+
+  /**
+   * Fail fast when an agent's required external tools (ponytail, understand-
+   * anything — see `@ems/core` external-tools) are absent, so the spawn returns
+   * an actionable `AgentSpawnError` pointing at `setup:pi` instead of letting
+   * the agent burn a turn discovering a missing binary or MCP server.
+   */
+  private preflightTools(options: SpawnAgentOptions): AgentSpawnError | undefined {
+    const required = externalToolsForAgent(options.agent);
+    if (required.length === 0) return undefined;
+    const missing = missingTools(required, availableToolSet(required, this.probe));
+    if (missing.length === 0) return undefined;
+    return new AgentSpawnError({
+      provider: PROVIDER,
+      agent: options.agent,
+      cause: describeMissing(missing),
+    });
   }
 
   spawn(options: SpawnAgentOptions): Effect.Effect<SpawnAgentResult, AgentSpawnError> {
     const ref = resolveModelRef(options.model);
     const tools = toolsetFor(options.agent, options.policy.cwd);
     const registry = this.registry;
+    const preflightError = this.preflightTools(options);
 
     return Effect.gen(function* () {
+      if (preflightError) return yield* Effect.fail(preflightError);
       const start = Date.now();
 
       const model: Model<Api> = yield* Effect.sync(() =>
@@ -181,12 +217,12 @@ export class PiRuntime implements AgentRuntime {
         }),
       );
 
-      return {
+      return makeAgentResult({
         provider: PROVIDER,
         model: `${ref.provider}/${ref.model}`,
         output,
         durationMs: Date.now() - start,
-      } satisfies SpawnAgentResult;
+      });
     });
   }
 }

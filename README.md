@@ -1,14 +1,25 @@
 # ems-dev-harness
 
-The reliability layer for agent-authored pull requests. It turns a clearly
+## Improvements to review
+
+- [ ] Extend with `quality` agent
+  - [ ] `ponytail`
+  - [ ] sonar/similar
+- [ ] Extend `scout` with `architect` companion agent
+  - [ ] `understand-everything`
+  - [ ] `treesitter-mcp` (maybe overlap with `understand-everything`)
+  - [ ] `backstage` mcp
+  - [ ] [`aimee`](https://github.com/RakuenSoftware/aimee) (per: [`Stacking NeuralMind + Headroom + Ponytail`](https://www.reddit.com/r/ClaudeCode/comments/1u8afba/stacking_neuralmind_headroom_ponytail_for/))
+
+The reliability layer for agent-authored pull requests/local develompent. It turns a clearly
 scoped `td` task into a reviewed PR with evidence, and makes the next run
 better when this one fails.
 
 > Humans steer. Agents execute. The harness is the product; target-repo code is
 > the output. When agents struggle, fix the harness.
 
-The stack is modern: **Effect** for types/errors/IO, **flue** as the default
-agent harness, **LangGraph** for the pipeline graph, and **`@effect/cli`** for
+The stack is modern: **Effect** for types/errors/IO, the **Claude Agent SDK** as
+the default agent runtime, **LangGraph** for the pipeline graph, and **`@effect/cli`** for
 the CLI. See [CONTEXT.md](./CONTEXT.md) for the full design and vocabulary.
 
 ## Core Loop
@@ -21,7 +32,7 @@ The pipeline runs deterministic phases — the LLM does the work inside each
 phase, TypeScript decides which phase runs next:
 
 ```text
-scout → implement → verify → review → close → retrospective
+scout → implement → verify → review → quality → close → retrospective
 ```
 
 Every run is event-sourced: an append-only JSONL log under
@@ -35,20 +46,22 @@ reconstructs `PipelineState`, so runs resume after a crash. Evidence gates
 | ----------------------- | ------------------------------------------------------------------- |
 | Domain model + contract | `@ems/core` — Effect `Schema`, typed errors, `Runtime` tag          |
 | Pipeline                | `@ems/orchestration` — event log, router, evidence gates, LangGraph |
-| Default runtime         | `@ems/agent-flue` — flue `defineAgent` role profiles                |
-| Provider adapters       | `@ems/agent-{claude,langchain,pi,copilot}` (+ openrouter)           |
+| Default runtime         | `@ems/agent-claude` — Claude Agent SDK                              |
+| Provider adapters       | `@ems/agent-{claude,pi,openrouter,copilot}`                         |
 | Task store              | `@ems/task-management-td` — `td` CLI as an Effect service           |
 | CLI                     | `apps/cli` — the `ems` binary (`@effect/cli`)                       |
 | Surfaces                | `@ems/plugin-{pi,opencode,vscode,copilot-cli,claude}`               |
 
 Every provider adapter implements one interface — `AgentRuntime.spawn` — and
 provides it as an Effect `Layer` for the `Runtime` service tag. The pipeline
-asks for `Runtime`; `--runtime flue|claude|pi|langchain` picks the adapter.
+asks for `Runtime`; `--runtime claude|pi|openrouter|copilot` picks the adapter.
 
 ## CLI
 
 ```bash
-ems run --task <td-id> [--repo-path <path>] [--runtime <r>] [--model <m>]
+ems run --task <td-id> [--repo-path <path>] [--runtime <r>] [--model <m>] [--merge]
+                               # --merge: closer merges into the base branch
+                               #   locally (git) instead of opening a PR
 ems status <td-id>             # projected pipeline state
 ems watch <task-slug>          # tail the event log
 ems mark-tested <td-id>

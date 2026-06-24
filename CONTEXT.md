@@ -13,37 +13,41 @@ stack.
 | Types / validation / IO | **Effect** (`Schema`, `Effect`, `@effect/platform`)   |
 | Error handling          | Effect typed errors (`Data.TaggedError`)              |
 | Logging                 | Effect `Logger`                                       |
-| Agent harness (default) | **flue** (`@flue/runtime` `defineAgent`)              |
+| Agent runtime (default) | **Claude Agent SDK** (`@ems/agent-claude`)            |
 | Pipeline engine         | LangGraph `StateGraph`                                |
 | CLI                     | **`@effect/cli`**                                     |
-| Providers               | claude, pi, langchain, copilot, openrouter            |
+| Providers               | claude, pi, openrouter, copilot                       |
 | Surfaces                | **pi, opencode, vscode, copilot-cli, claude** plugins |
 
-## Vocabulary
+## Terminology
 
-**task** (a `td` issue), **phase** (scout/implement/verify/
-review/close/retrospective), **event** (immutable past-tense fact), **state**
-(`PipelineState`, reduced from events), **projection** (derived view),
-**runtime** (the `AgentRuntime` contract), **adapter** (a provider impl of it),
-**evaluator** (verifier + reviewer), **marker** / **evidence** (proof a phase
-completed), **evidence strategy** (ui-screenshot / scenario-script /
-test-output).
+| Term                      | Meaning                                                                |
+| ------------------------- | ---------------------------------------------------------------------- |
+| **task**                  | A `td` issue.                                                          |
+| **phase**                 | scout / implement / verify / review / quality / close / retrospective. |
+| **event**                 | Immutable past-tense fact.                                             |
+| **state**                 | `PipelineState`, reduced from events.                                  |
+| **projection**            | Derived view.                                                          |
+| **runtime**               | The `AgentRuntime` contract.                                           |
+| **adapter**               | A provider impl of the runtime.                                        |
+| **evaluator**             | Verifier + reviewer.                                                   |
+| **marker** / **evidence** | Proof a phase completed.                                               |
+| **evidence strategy**     | ui-screenshot / scenario-script / test-output.                         |
 
 ## Package Map
 
-| Package                   | Role                                                                                      |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| `@ems/core`               | Effect domain model + the `Runtime` contract. Imported by all.                            |
-| `@ems/orchestration`      | Event log (JSONL) + `reduceEvents` persistence + LangGraph phase router + evidence gates. |
-| `@ems/agent-flue`         | Default `AgentRuntime` via the flue harness.                                              |
-| `@ems/agent-claude`       | `AgentRuntime` adapter — Claude Agent SDK.                                                |
-| `@ems/agent-langchain`    | `AgentRuntime` adapter — LangChain + OpenRouter.                                          |
-| `@ems/agent-copilot`      | `AgentRuntime` adapter — GitHub Copilot.                                                  |
-| `@ems/agent-pi`           | `AgentRuntime` adapter — pi coding agent.                                                 |
-| `@ems/task-management-td` | `TaskStore` Effect service wrapping the `td` CLI.                                         |
-| `@ems/utils`              | Shared Effect helpers (hashing, fingerprint, slug).                                       |
-| `apps/cli`                | `ems` binary — `@effect/cli`.                                                             |
-| `packages/plugin-*`       | Surfaces: pi, opencode, vscode, copilot-cli, claude.                                      |
+| Package                   | Role                                                                                         |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `@ems/core`               | Effect domain model + the `Runtime` contract. Imported by all.                               |
+| `@ems/orchestration`      | Event log (JSONL) + `reduceEvents` persistence + LangGraph phase router + evidence gates.    |
+| `@ems/agent-claude`       | Default `AgentRuntime` adapter — Claude Agent SDK.                                           |
+| `@ems/agent-openrouter`   | `AgentRuntime` adapter — thin OpenRouter (OpenAI-compatible) fetch, broad-provider fallback. |
+| `@ems/agent-copilot`      | `AgentRuntime` adapter — GitHub Copilot.                                                     |
+| `@ems/agent-pi`           | `AgentRuntime` adapter — pi coding agent.                                                    |
+| `@ems/task-management-td` | `TaskStore` Effect service wrapping the `td` CLI.                                            |
+| `@ems/utils`              | Shared Effect helpers (hashing, fingerprint, slug).                                          |
+| `apps/cli`                | `ems` binary — `@effect/cli`.                                                                |
+| `packages/plugin-*`       | Surfaces: pi, opencode, vscode, copilot-cli, claude.                                         |
 
 ## The Runtime Contract (`@ems/core`)
 

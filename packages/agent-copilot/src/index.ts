@@ -20,6 +20,7 @@ import { Effect, Layer } from "effect";
 import {
   AgentSpawnError,
   type AgentRuntime,
+  makeAgentResult,
   Runtime,
   type SpawnAgentOptions,
   type SpawnAgentResult,
@@ -184,12 +185,12 @@ export class CopilotRuntime implements AgentRuntime {
         }),
       );
 
-      return {
+      return makeAgentResult({
         provider: PROVIDER,
         model,
         output,
         durationMs: Date.now() - start,
-      } satisfies SpawnAgentResult;
+      });
     });
   }
 }

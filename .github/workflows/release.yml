@@ -1,0 +1,36 @@
+name: Release
+
+# Distribute the `ems` CLI as a runnable container image (the only
+# self-contained artifact — the bare dist/cli.mjs still needs node_modules).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  DAGGER_VERSION: "0.20.6"
+
+permissions:
+  contents: read
+  packages: write # push to GHCR
+
+jobs:
+  publish:
+    name: Publish image → GHCR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ponytail: GHCR paths must be lowercase. github.repository is lowercase
+      # for the common case; if your owner/repo has capitals, lowercase it here.
+      - name: dagger call publish
+        uses: dagger/dagger-for-github@v6
+        with:
+          version: ${{ env.DAGGER_VERSION }}
+          verb: call
+          args: >-
+            publish
+            --address ghcr.io/${{ github.repository }}-cli:${{ github.ref_name }}
+            --username ${{ github.actor }}
+            --token env:GITHUB_TOKEN
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

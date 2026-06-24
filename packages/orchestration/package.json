@@ -25,6 +25,7 @@
     "@effect/platform": "^0.96.2",
     "@effect/platform-node": "^0.107.0",
     "@ems/core": "workspace:*",
+    "@ems/utils": "workspace:*",
     "@langchain/core": "^1.2.1",
     "@langchain/langgraph": "^1.4.5",
     "effect": "^3.21.4"

@@ -22,6 +22,7 @@
  * synthesises those (see its docs) to produce a sound, fully-decodable `Task`.
  */
 import { DecodeError, Status, Task, TaskStoreError } from "@ems/core";
+import { slugify } from "@ems/utils";
 import { Command, CommandExecutor } from "@effect/platform";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 
@@ -37,6 +38,7 @@ export const TdIssue = Schema.Struct({
   status: Schema.String,
   labels: Schema.optionalWith(Schema.Array(Schema.String), {
     default: () => [],
+    nullable: true,
   }),
 });
 export type TdIssue = Schema.Schema.Type<typeof TdIssue>;
@@ -60,10 +62,12 @@ const coreToTdStatus: Record<Status, string> = {
   implementing: "in_progress",
   verifying: "in_progress",
   reviewing: "in_review",
+  "quality-gating": "in_review",
   evaluating: "in_review",
   closing: "in_review",
   "pr-opened": "in_review",
   merged: "closed",
+  completed: "closed",
   aborted: "closed",
 };
 
@@ -72,11 +76,7 @@ const coreToTdStatus: Record<Status, string> = {
 // ---------------------------------------------------------------------------
 
 /** Derive a filesystem-safe workspace slug from a `td-…` issue id. */
-const slugFromId = (id: string): string =>
-  id
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || "task";
+const slugFromId = (id: string): string => slugify(id) || "task";
 
 /**
  * Pure decoder: a single `td` issue — either its raw JSON string (as emitted by
